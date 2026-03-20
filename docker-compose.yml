@@ -1,0 +1,81 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:latest
+    container_name: postgres_container
+    environment:
+      POSTGRES_USER: username
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: log_processor
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data/pgdata
+    command: >
+      postgres -c max_connections=1000
+               -c shared_buffers=256MB
+               -c effective_cache_size=768MB
+               -c maintenance_work_mem=64MB
+               -c checkpoint_completion_target=0.7
+               -c wal_buffers=16MB
+               -c default_statistics_target=100
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U username -d log_processor" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  auth-api:
+    build:
+      context: ./auth-api
+      dockerfile: Dockerfile
+    container_name: auth-api
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+
+      POSTGRES_URL: jdbc:postgresql://postgres:5432/log_processor
+      USERNAME: username
+      PASSWORD: password
+
+      JWT_SECRET: d5b05f27b92ca4d741cdd8f70d87898878bd5f28b7e247c2757501b2cd355227
+      JWT_EXP: 3600000
+      INTERNAL_TOKEN: super_duper_puper_secret_internal_api_token
+
+      SERVICE_B_URL: http://data-api:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      data-api:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  data-api:
+    build:
+      context: ./data-api
+      dockerfile: Dockerfile
+    container_name: data-api
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      INTERNAL_TOKEN: super_duper_puper_secret_internal_api_token
+    restart: unless-stopped
+    networks:
+      - app-network
+
+volumes:
+  pgdata:
+
+
+networks:
+  app-network:
+    driver: bridge
